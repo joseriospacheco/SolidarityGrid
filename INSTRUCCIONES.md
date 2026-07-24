@@ -1,20 +1,23 @@
 # Instrucciones para simular el escenario de caos
 
-Prueba de resiliencia de **SolidarityGrid**: matar un nodo a mitad de
-procesamiento y verificar que otro toma el relevo automáticamente.
+Usa el menú interactivo `run.sh`. Todas las opciones están numeradas.
 
 ---
 
-## 1. Levantar el clúster
+## 1. Abrir el menú
 
 ```bash
-docker compose up -d --build
+./run.sh
 ```
 
-## 2. Confirmar que los 3 nodos y el gateway están sanos
+## 2. Opción 1 — Levantar el clúster
+
+Selecciona `1) Levantar el clúster (build + up)`. Espera a que los 3 nodos
+respondan (el menú lo indica).
+
+Para confirmar manualmente que los 3 nodos y el gateway están sanos:
 
 ```bash
-docker compose ps
 curl http://localhost:8081/health
 curl http://localhost:8082/health
 curl http://localhost:8083/health
@@ -22,103 +25,70 @@ curl http://localhost:8083/health
 
 Todos deben responder `{"nodeId":"node-X","status":"alive"}`.
 
-## 3. Abrir logs en una terminal aparte
+## 3. Opción 5 — Ver logs en vivo
+
+Elige `5) Ver logs en vivo (todos los servicios)`. Déjala corriendo en una
+terminal para ver los eventos en tiempo real (Ctrl+C para salir).
+
+## 4. Opción 3 — Simular la caída
+
+**En otra terminal**, abre `run.sh` de nuevo y elige:
+
+```
+3) Simular caída de un nodo (chaos test)
+```
+
+Te pedirá:
+- **Nodo a matar**: `node-1` (por defecto)
+- **Monto COP**: `1000` (por defecto)
+
+El script envía un pago, espera 3s, mata el nodo, y muestra el estado final
+de los nodos vivos con la transacción `"Status":"Completed"`.
+
+Para verificar manualmente el resultado final, consulta el estado en cada
+nodo (el nodo muerto dará "connection refused" — es normal):
 
 ```bash
-docker compose logs -f node-1 node-2 node-3
-```
-
-Déjala corriendo para ver los eventos en tiempo real.
-
-## 4. Enviar un pago en otra terminal
-
-```bash
-curl -X POST http://localhost:8080/pay \
-  -H "Content-Type: application/json" \
-  -d '{"amount": 1000.00, "payload": "test-manual"}'
-```
-
-Anota el `TxId` que devuelve, ej: `{"TxId":"TX-XXXXXX"}`.
-
-## 5. Identificar el nodo dueño y matarlo
-
-Revisa en los logs qué nodo dijo `"Recibí el pago TX-XXXXXX"`. Ese es
-el nodo que está procesando. En los 3-4 segundos siguientes, mátalo:
-
-```bash
-docker kill node-1   # o node-2 / node-3, el que corresponda
-```
-
-> Si matas un nodo distinto al dueño, el takeover no se dispara
-> porque el dueño sigue vivo y completa solo.
-
-## 6. Observar el takeover en los logs
-
-En 4-6 segundos deberías ver algo como:
-
-```
-[node-2] Detecté que node-1 dejó de responder.
-[node-2] Asumiendo transacción TX-XXXXXX (antes en node-1).
-[node-2] Transacción TX-XXXXXX completada con éxito.
-```
-
-## 7. Verificar el estado final
-
-```bash
-# El nodo muerto (808X) dará "connection refused" — es normal
-curl http://localhost:8082/status/TX-XXXXXX
-curl http://localhost:8083/status/TX-XXXXXX
+curl http://localhost:8082/status/TX-XXXX
+curl http://localhost:8083/status/TX-XXXX
 ```
 
 Debe mostrar `"Status":"Completed"` en los nodos vivos.
 
-## 8. Verificar idempotencia
+## 5. Opción 4 — Ver el estado
 
-La transacción debe aparecer como `Completed` exactamente una vez
-en el estado de cada nodo vivo:
+En cualquier momento puedes elegir `4) Ver estado/salud de los 3 nodos` para
+inspeccionar las transacciones conocidas por cada nodo.
 
-```bash
-curl -s http://localhost:8082/internal/state | grep -o '"Completed"' | wc -l
-# Debe devolver 1
-```
+## 6. Opción 1 de nuevo — Reiniciar el nodo caído
 
-## 9. Reiniciar el nodo caído
+Si quieres dejar el clúster sano otra vez:
 
 ```bash
 docker start node-1
-curl http://localhost:8081/health
 ```
 
-El nodo reiniciado sincronizará el estado con sus peers vía bootstrap.
+Luego elige `4) Ver estado/salud de los 3 nodos` para confirmar que
+node-1 se recuperó.
+
+## 7. Opción 7 — Bajar el clúster
+
+```bash
+7) Bajar el clúster
+```
 
 ---
 
-## Alternativa: forzar el pago a un nodo específico
+### Resumen del menú
 
-Para evitar tener que adivinar qué nodo recibió el pago, puedes
-saltarte el gateway y enviar el pago directo al nodo que quieras
-matar:
-
-```bash
-curl -X POST http://localhost:8081/pay \
-  -H "Content-Type: application/json" \
-  -d '{"amount": 1000.00, "payload": "directo"}'
-
-docker kill node-1   # sabes con certeza que es el dueño
-```
-
-## Alternativa: script automatizado
-
-```bash
-./scripts/simulate-failure.sh node-1 1000.00
-```
-
-Hace todo automático: envía pago, espera, mata, y muestra el estado final.
-
-## Pipeline completo
-
-```bash
-./scripts/local-pipeline.sh
-```
-
-Ejecuta build → up → chaos → recovery en un solo comando.
+| Opción | Acción |
+|---|---|
+| 1 | Levantar clúster |
+| 2 | Enviar pago de prueba |
+| 3 | **Simular caída (chaos test)** |
+| 4 | Ver estado/salud |
+| 5 | Ver logs en vivo |
+| 6 | Pipeline completo automatizado |
+| 7 | Bajar clúster |
+| 8 | Limpiar todo |
+| 0 | Salir |
