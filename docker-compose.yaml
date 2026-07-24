@@ -1,0 +1,78 @@
+version: "3.9"
+
+x-healthcheck: &default-healthcheck
+  test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
+  interval: 3s
+  timeout: 2s
+  retries: 5
+  start_period: 10s
+
+services:
+  node-1:
+    build:
+      context: ./src/SolidarityGrid.Node
+    container_name: node-1
+    hostname: node-1
+    environment:
+      - NODE_ID=node-1
+      - PEERS=http://node-2:8080,http://node-3:8080
+    networks:
+      - solidaritygrid-net
+    ports:
+      - "8081:8080"
+    healthcheck:
+      <<: *default-healthcheck
+
+  node-2:
+    build:
+      context: ./src/SolidarityGrid.Node
+    container_name: node-2
+    hostname: node-2
+    environment:
+      - NODE_ID=node-2
+      - PEERS=http://node-1:8080,http://node-3:8080
+    networks:
+      - solidaritygrid-net
+    ports:
+      - "8082:8080"
+    healthcheck:
+      <<: *default-healthcheck
+
+  node-3:
+    build:
+      context: ./src/SolidarityGrid.Node
+    container_name: node-3
+    hostname: node-3
+    environment:
+      - NODE_ID=node-3
+      - PEERS=http://node-1:8080,http://node-2:8080
+    networks:
+      - solidaritygrid-net
+    ports:
+      - "8083:8080"
+    healthcheck:
+      <<: *default-healthcheck
+
+  # Punto de entrada único para el cliente externo: reparte /pay entre
+  # los 3 nodos en round-robin. No forma parte de la lógica de consenso
+  # (esa vive en cada nodo); es solo conveniencia de balanceo de entrada.
+  gateway:
+    image: nginx:1.27-alpine
+    container_name: gateway
+    depends_on:
+      node-1:
+        condition: service_healthy
+      node-2:
+        condition: service_healthy
+      node-3:
+        condition: service_healthy
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      - solidaritygrid-net
+    ports:
+      - "8080:8080"
+
+networks:
+  solidaritygrid-net:
+    driver: bridge
